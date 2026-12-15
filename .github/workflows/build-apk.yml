@@ -9,17 +9,26 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Check out source branch with full history
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ github.ref }}
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Verify exact triggering commit
+      - name: Fetch source using the repository object format
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
+          case "${#GITHUB_SHA}" in
+            64) object_format=sha256 ;;
+            40) object_format=sha1 ;;
+            *) echo "Unsupported commit hash length"; exit 1 ;;
+          esac
+          git init --object-format="$object_format" .
+          test "$(git rev-parse --show-object-format)" = "$object_format"
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          gh auth setup-git --hostname github.com
+          git -c protocol.version=2 fetch --no-tags origin "+$GITHUB_REF:refs/remotes/origin/build-source"
           git checkout --detach "$GITHUB_SHA"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test -f app/build.gradle.kts
+          echo "Verified commit $GITHUB_SHA ($object_format)"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
